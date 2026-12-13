@@ -86,7 +86,7 @@ Most expensive
 #790   $6.30  sam   Add audit log export
 #781   $3.10  dana  Paginate the orders table
 
-Cost per merged PR for your whole team, every week: join the waitlist at https://github.com/vitungq/agenttab/discussions
+Cost per merged PR for your whole team, every week: join the waitlist at https://github.com/vitungq/agenttab/discussions/2
 ```
 
 It reads the newest 200 merged PRs through `gh`. `--since` takes `30d` (the default), `7d`, a date like `2026-12-01`, or `all`. `--repo owner/name` reads a repo other than the current one. Tokens-only receipts count toward coverage but have no cost.
