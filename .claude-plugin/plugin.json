@@ -1,0 +1,19 @@
+{
+  "name": "agenttab",
+  "version": "0.1.0",
+  "description": "See what your AI coding agents cost, by repo, branch and PR. Reads local Claude Code logs; nothing leaves your machine.",
+  "author": {
+    "name": "vitungq",
+    "url": "https://github.com/vitungq"
+  },
+  "license": "MIT",
+  "keywords": [
+    "cost",
+    "spend",
+    "tokens",
+    "usage",
+    "pull-requests"
+  ],
+  "homepage": "https://github.com/vitungq/agenttab",
+  "repository": "https://github.com/vitungq/agenttab"
+}

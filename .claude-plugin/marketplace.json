@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "agenttab",
+  "description": "agenttab: AI coding agent spend by repo, branch and PR.",
+  "owner": {
+    "name": "vitungq",
+    "url": "https://github.com/vitungq"
+  },
+  "plugins": [
+    {
+      "name": "agenttab",
+      "source": "./",
+      "description": "See what your AI coding agents cost, by repo, branch and PR. Reads local Claude Code logs; nothing leaves your machine.",
+      "version": "0.1.0",
+      "category": "productivity"
+    }
+  ]
+}

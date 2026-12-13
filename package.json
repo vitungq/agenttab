@@ -1,0 +1,49 @@
+{
+  "name": "agenttab",
+  "version": "0.1.0",
+  "description": "See what your AI coding agents cost, by repo, branch and PR, and share it as a card. Zero config, runs locally.",
+  "keywords": [
+    "claude-code",
+    "claude",
+    "cursor",
+    "codex",
+    "ai",
+    "agents",
+    "llm",
+    "cost",
+    "spend",
+    "tokens",
+    "usage",
+    "finops",
+    "cli"
+  ],
+  "homepage": "https://github.com/vitungq/agenttab#readme",
+  "bugs": {
+    "url": "https://github.com/vitungq/agenttab/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vitungq/agenttab.git"
+  },
+  "license": "MIT",
+  "author": "vitungq",
+  "type": "module",
+  "bin": {
+    "agenttab": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "test": "node --test \"test/*.test.ts\"",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2"
+  }
+}

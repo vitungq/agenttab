@@ -1,0 +1,236 @@
+#!/usr/bin/env node
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { buildCardData, periodPhrase, previousStart, shareText, shareUrl } from "./card.js";
+import { copyPng, findBrowser, isFile, rasterize } from "./card-png.js";
+import { isTheme, renderCardSvg } from "./card-svg.js";
+import { load } from "./pipeline.js";
+import { findPullRequests } from "./prs.js";
+import { renderJson, renderTable } from "./render.js";
+import { buildReport, DIMENSIONS } from "./report.js";
+import { claudeConfigDir } from "./sources/claude-code.js";
+import { SOURCES } from "./sources/index.js";
+const USAGE = `Usage: agenttab [options]
+       agenttab card [card options]
+
+What your AI coding agents cost, by repo, branch and PR. Reads local logs only.
+
+Options:
+  --by <dim>       Group by repo (default), branch, model, day or session
+  --since <when>   7d (default), 30d, a date like 2026-12-01, or all
+  --repo <name>    Only count this repo
+  --prs            Show each branch's pull request (uses gh; implies --by branch)
+  --json           Machine-readable output
+  --verbose        Report files read, duplicates and malformed lines on stderr
+  -h, --help       Show this help
+  -v, --version    Show the version
+
+agenttab card writes your spend as a 1200x630 SVG and a 2x PNG to post, plus a ready-to-post line.
+The PNG needs Chrome, Edge, Brave or Chromium; set AGENTTAB_BROWSER to use another.
+
+Card options:
+  --since <when>   7d (default), 30d or a date like 2026-12-01
+  --repo <name>    Only count this repo
+  --theme <name>   dark (default) or light
+  --show-repos     Name your top repos on the card (it shows only a count by default)
+  --out <path>     Where to write the SVG (default ./agenttab-card-<date>.svg); the PNG goes next to it
+  --svg-only       Skip the PNG
+  --copy           Also put the PNG on the clipboard (macOS)
+`;
+class UsageError extends Error {
+}
+function startOfDay(date) {
+    const start = new Date(date);
+    start.setHours(0, 0, 0, 0);
+    return start;
+}
+function parseSince(value, now) {
+    if (value === "all")
+        return null;
+    const days = /^(\d+)d$/.exec(value);
+    if (days && Number(days[1]) >= 1) {
+        const start = startOfDay(now);
+        start.setDate(start.getDate() - Number(days[1]) + 1);
+        return start;
+    }
+    const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (ymd) {
+        const date = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+        if (date.getDate() === Number(ymd[3]))
+            return date;
+    }
+    throw new UsageError(`--since takes 7d, 30d, a date like 2026-12-01, or all (got "${value}")`);
+}
+function isGroupBy(value) {
+    return Object.hasOwn(DIMENSIONS, value);
+}
+function parseOptions(argv, now) {
+    const { values } = parseArgs({
+        args: argv,
+        options: {
+            by: { type: "string" },
+            since: { type: "string", default: "7d" },
+            repo: { type: "string" },
+            prs: { type: "boolean", default: false },
+            json: { type: "boolean", default: false },
+            verbose: { type: "boolean", default: false },
+            help: { type: "boolean", short: "h", default: false },
+            version: { type: "boolean", short: "v", default: false },
+        },
+    });
+    if (values.help)
+        return "help";
+    if (values.version)
+        return "version";
+    const by = values.by ?? (values.prs ? "branch" : "repo");
+    if (!isGroupBy(by))
+        throw new UsageError(`--by takes ${Object.keys(DIMENSIONS).join(", ")} (got "${by}")`);
+    if (values.prs && by !== "branch")
+        throw new UsageError("--prs works with --by branch");
+    return {
+        by,
+        since: parseSince(values.since, now),
+        repo: values.repo,
+        prs: values.prs,
+        json: values.json,
+        verbose: values.verbose,
+    };
+}
+function parseCardOptions(argv, now) {
+    const { values } = parseArgs({
+        args: argv,
+        options: {
+            since: { type: "string", default: "7d" },
+            repo: { type: "string" },
+            theme: { type: "string", default: "dark" },
+            "show-repos": { type: "boolean", default: false },
+            out: { type: "string" },
+            "svg-only": { type: "boolean", default: false },
+            copy: { type: "boolean", default: false },
+            help: { type: "boolean", short: "h", default: false },
+        },
+    });
+    if (values.help)
+        return "help";
+    if (values.copy && values["svg-only"])
+        throw new UsageError("--copy puts the PNG on the clipboard, so it doesn't go with --svg-only");
+    if (values.copy && process.platform !== "darwin")
+        throw new UsageError("--copy works on macOS only");
+    const start = parseSince(values.since, now);
+    if (start === null)
+        throw new UsageError("a card covers a window with a start: --since 7d, 30d or a date");
+    const days = Math.round((startOfDay(now).getTime() - start.getTime()) / 86_400_000) + 1;
+    if (days < 1)
+        throw new UsageError(`--since is after today (got "${values.since}")`);
+    if (!isTheme(values.theme))
+        throw new UsageError(`--theme takes dark or light (got "${values.theme}")`);
+    return {
+        start,
+        days,
+        repo: values.repo,
+        theme: values.theme,
+        showRepos: values["show-repos"],
+        out: values.out,
+        svgOnly: values["svg-only"],
+        copy: values.copy,
+    };
+}
+function card(argv, now) {
+    const options = parseCardOptions(argv, now);
+    if (options === "help")
+        return void process.stdout.write(USAGE);
+    const { events } = load(Object.values(SOURCES), previousStart(options.start, options.days), options.repo);
+    const data = buildCardData(events, options.start, options.days);
+    if (data.messages === 0) {
+        process.stdout.write(`No Claude Code usage found ${periodPhrase(options.days)}.\nTry a wider window: agenttab card --since 30d\n`);
+        return;
+    }
+    const svgPath = resolve(options.out ?? `agenttab-card-${data.period.last}.svg`);
+    const svg = renderCardSvg(data, { theme: options.theme, showRepos: options.showRepos });
+    writeFileSync(svgPath, svg);
+    const png = options.svgOnly ? null : writePng(svg, svgPath.replace(/\.svg$/i, "") + ".png", options.copy);
+    const text = shareText(data);
+    const paths = png?.path ? `${png.path}\n${svgPath}` : svgPath;
+    process.stdout.write(`${paths}\n\n${text}\n\nPost it: ${shareUrl(text)}\n${png ? `${png.note}\n` : ""}`);
+}
+const SCREENSHOT_IT = "open the SVG in a browser and screenshot it to attach (X takes PNG, not SVG)";
+/** Renders the PNG when a browser is around. Never fails the command: the SVG is already written. */
+function writePng(svg, path, copy) {
+    const browser = findBrowser(process.platform, process.env, isFile);
+    if (browser === null) {
+        return { path: null, note: `No Chrome, Edge or Brave found to make a PNG. Set AGENTTAB_BROWSER to one, or ${SCREENSHOT_IT}.` };
+    }
+    try {
+        rasterize(svg, path, browser);
+    }
+    catch (error) {
+        return { path: null, note: `Couldn't make the PNG with ${browser} (${error.message}), so ${SCREENSHOT_IT}.` };
+    }
+    if (!copy) {
+        const offer = process.platform === "darwin" ? ", or rerun with --copy to paste it straight in" : "";
+        return { path, note: `Attach the PNG to the post${offer}.` };
+    }
+    try {
+        copyPng(path);
+        return { path, note: "Copied the PNG to the clipboard. Paste it into the post." };
+    }
+    catch {
+        return { path, note: "Couldn't copy the PNG to the clipboard, so attach the file to the post." };
+    }
+}
+function version() {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    return pkg.version;
+}
+async function main() {
+    const now = new Date();
+    const started = performance.now();
+    const argv = process.argv.slice(2);
+    if (argv[0] === "card")
+        return card(argv.slice(1), now);
+    const options = parseOptions(argv, now);
+    if (options === "help")
+        return void process.stdout.write(USAGE);
+    if (options === "version")
+        return void process.stdout.write(`${version()}\n`);
+    const { events, stats, roots, repoOfCwd } = load(Object.values(SOURCES), options.since, options.repo);
+    const report = buildReport(events, options.by);
+    let prs;
+    if (options.prs) {
+        const branches = new Map();
+        for (const event of events) {
+            const root = event.repo === null ? undefined : roots.get(event.repo);
+            if (root && event.branch && event.branch !== "HEAD") {
+                branches.set(DIMENSIONS.branch.key(event), { root, branch: event.branch });
+            }
+        }
+        prs = await findPullRequests(branches);
+    }
+    const view = { report, stats, since: options.since, until: now, ...(prs && { prs }) };
+    const color = process.stdout.isTTY === true && !process.env.NO_COLOR;
+    process.stdout.write(options.json ? renderJson(view) : renderTable(view, { color, width: process.stdout.columns }));
+    if (options.verbose) {
+        const log = (line) => process.stderr.write(`agenttab: ${line}\n`);
+        log(`logs: ${join(claudeConfigDir(), "projects")}`);
+        log(`files: ${stats.filesRead} read, ${stats.filesSkipped} skipped (untouched since the window began), ${stats.unreadableFiles} unreadable`);
+        log(`rows: ${stats.usageRows} usage rows, ${stats.duplicateRows} duplicates of a split message, malformed lines: ${stats.malformedLines}`);
+        for (const [cwd, repo] of [...repoOfCwd].sort())
+            log(`repo: ${cwd} -> ${repo ?? "(none)"}`);
+        if (prs)
+            log(`prs: ${prs.size} found`);
+        log(`time: ${Math.round(performance.now() - started)}ms`);
+    }
+}
+process.stdout.on("error", (error) => {
+    if (error.code === "EPIPE")
+        process.exit(0);
+    throw error;
+});
+main().catch((error) => {
+    const usage = error instanceof UsageError || error.code?.startsWith("ERR_PARSE_ARGS");
+    process.stderr.write(`agenttab: ${error.message}\n`);
+    if (usage)
+        process.stderr.write(`\n${USAGE}`);
+    process.exit(usage ? 2 : 1);
+});
