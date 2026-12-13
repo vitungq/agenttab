@@ -56,7 +56,7 @@ npx agenttab pr --branch feat/x   # the PR for feat/x
 npx agenttab pr --dry-run         # print the receipt and change nothing
 ```
 
-Until the npm package is live, run `npx github:vitungq/agenttab` with the same arguments.
+
 
 - The receipt sits in the PR description between `<!-- agenttab:start -->` and `<!-- agenttab:end -->`. agenttab replaces that section if it is there and adds it at the end if it is not. The rest of the description stays exactly as it was.
 - If the receipt is already current, agenttab leaves the PR alone, so running it twice changes nothing.
