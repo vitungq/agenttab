@@ -16,6 +16,8 @@ total     $18.34         7       263    624    193k       39.7M        97%
 263 API messages · 301 duplicate log rows deduped · API list prices
 ```
 
+Needs Node 22 or later. Until the npm package is live, run `npx github:vitungq/agenttab` with the same arguments.
+
 ## Usage
 
 ```sh
