@@ -7,13 +7,16 @@ import { copyPng, findBrowser, isFile, rasterize } from "./card-png.ts";
 import { isTheme, renderCardSvg, type Theme } from "./card-svg.ts";
 import { load } from "./pipeline.ts";
 import { describe, hook, postReceipt } from "./pr-command.ts";
-import { findPullRequests, type BranchRef, type PullRequest } from "./prs.ts";
+import { findPullRequests, listMergedPullRequests, MERGED_LIMIT, type BranchRef, type PullRequest } from "./prs.ts";
 import { renderJson, renderTable } from "./render.ts";
 import { buildReport, DIMENSIONS, type GroupBy } from "./report.ts";
+import { createRepoResolver } from "./repo.ts";
 import { claudeConfigDir } from "./sources/claude-code.ts";
 import { SOURCES } from "./sources/index.ts";
+import { renderTeam, teamStats } from "./team.ts";
 
 const USAGE = `Usage: agenttab pr [<number>] [--branch <name>] [--dry-run]
+       agenttab team [--since 30d] [--repo owner/name]
        agenttab [options]
        agenttab card [card options]
 
@@ -26,6 +29,10 @@ replacing the one already there. Uses gh.
   --dry-run        Print the receipt without touching the PR
 Receipts follow git config agenttab.pr (or AGENTTAB_PR): cost (default), tokens (no dollar
 amounts) or off.
+
+agenttab team sums the receipts on merged PRs: cost per PR, by author, and receipt coverage.
+  --since <when>   30d (default), 7d, a date like 2026-12-01, or all
+  --repo <o/name>  Another GitHub repo than the current one
 
 agenttab with no command reports spend from local logs.
 
@@ -247,6 +254,26 @@ function pr(argv: string[]): void {
   }
 }
 
+function team(argv: string[], now: Date): void {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      since: { type: "string", default: "30d" },
+      repo: { type: "string" },
+      help: { type: "boolean", short: "h", default: false },
+    },
+  });
+  if (values.help) return void process.stdout.write(USAGE);
+  const since = parseSince(values.since, now);
+  const prs = listMergedPullRequests(process.cwd(), values.repo);
+  const inWindow = since === null ? prs : prs.filter((p) => p.mergedAt >= since);
+  const repo = values.repo ?? createRepoResolver()(process.cwd())?.name ?? "this repo";
+  const window = since === null ? "all time" : /^\d+d$/.test(values.since) ? `last ${values.since.slice(0, -1)} days` : `since ${values.since}`;
+  const capped = prs.length === MERGED_LIMIT && (since === null || prs.every((p) => p.mergedAt >= since));
+  const scope = `${repo} · ${window}${capped ? ` (newest ${MERGED_LIMIT} merged PRs)` : ""}`;
+  process.stdout.write(renderTeam(teamStats(inWindow), { scope }));
+}
+
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
@@ -264,6 +291,7 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv[0] === "card") return card(argv.slice(1), now);
   if (argv[0] === "pr") return pr(argv.slice(1));
+  if (argv[0] === "team") return team(argv.slice(1), now);
   if (argv[0] === "hook") {
     // The plugin's hook: whatever happens, print nothing but the hook's own answer and exit 0.
     try {

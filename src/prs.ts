@@ -95,3 +95,36 @@ export function editPullRequestBody(cwd: string, number: number, body: string): 
 export function defaultBranch(cwd: string): string {
   return gh(cwd, ["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]).trim();
 }
+
+export interface MergedPullRequest {
+  number: number;
+  title: string;
+  author: string;
+  mergedAt: Date;
+  body: string;
+}
+
+export const MERGED_LIMIT = 200;
+
+/** The newest merged PRs of the current repo, or of `repo` (owner/name). */
+export function listMergedPullRequests(cwd: string, repo: string | undefined): MergedPullRequest[] {
+  const out = gh(cwd, [
+    "pr",
+    "list",
+    "--state",
+    "merged",
+    "--json",
+    "number,title,body,mergedAt,author",
+    "--limit",
+    String(MERGED_LIMIT),
+    ...(repo === undefined ? [] : ["--repo", repo]),
+  ]);
+  const rows = JSON.parse(out) as { number: number; title: string; body: string | null; mergedAt: string; author: { login?: string } | null }[];
+  return rows.map((row) => ({
+    number: row.number,
+    title: row.title,
+    author: row.author?.login ?? "(unknown)",
+    mergedAt: new Date(row.mergedAt),
+    body: row.body ?? "",
+  }));
+}

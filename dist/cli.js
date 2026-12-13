@@ -7,12 +7,15 @@ import { copyPng, findBrowser, isFile, rasterize } from "./card-png.js";
 import { isTheme, renderCardSvg } from "./card-svg.js";
 import { load } from "./pipeline.js";
 import { describe, hook, postReceipt } from "./pr-command.js";
-import { findPullRequests } from "./prs.js";
+import { findPullRequests, listMergedPullRequests, MERGED_LIMIT } from "./prs.js";
 import { renderJson, renderTable } from "./render.js";
 import { buildReport, DIMENSIONS } from "./report.js";
+import { createRepoResolver } from "./repo.js";
 import { claudeConfigDir } from "./sources/claude-code.js";
 import { SOURCES } from "./sources/index.js";
+import { renderTeam, teamStats } from "./team.js";
 const USAGE = `Usage: agenttab pr [<number>] [--branch <name>] [--dry-run]
+       agenttab team [--since 30d] [--repo owner/name]
        agenttab [options]
        agenttab card [card options]
 
@@ -25,6 +28,10 @@ replacing the one already there. Uses gh.
   --dry-run        Print the receipt without touching the PR
 Receipts follow git config agenttab.pr (or AGENTTAB_PR): cost (default), tokens (no dollar
 amounts) or off.
+
+agenttab team sums the receipts on merged PRs: cost per PR, by author, and receipt coverage.
+  --since <when>   30d (default), 7d, a date like 2026-12-01, or all
+  --repo <o/name>  Another GitHub repo than the current one
 
 agenttab with no command reports spend from local logs.
 
@@ -228,6 +235,26 @@ function pr(argv) {
         process.stderr.write(outcome.pr ? `Dry run: this would go on #${outcome.pr.number}.\n` : "Dry run: no pull request found to put it on.\n");
     }
 }
+function team(argv, now) {
+    const { values } = parseArgs({
+        args: argv,
+        options: {
+            since: { type: "string", default: "30d" },
+            repo: { type: "string" },
+            help: { type: "boolean", short: "h", default: false },
+        },
+    });
+    if (values.help)
+        return void process.stdout.write(USAGE);
+    const since = parseSince(values.since, now);
+    const prs = listMergedPullRequests(process.cwd(), values.repo);
+    const inWindow = since === null ? prs : prs.filter((p) => p.mergedAt >= since);
+    const repo = values.repo ?? createRepoResolver()(process.cwd())?.name ?? "this repo";
+    const window = since === null ? "all time" : /^\d+d$/.test(values.since) ? `last ${values.since.slice(0, -1)} days` : `since ${values.since}`;
+    const capped = prs.length === MERGED_LIMIT && (since === null || prs.every((p) => p.mergedAt >= since));
+    const scope = `${repo} · ${window}${capped ? ` (newest ${MERGED_LIMIT} merged PRs)` : ""}`;
+    process.stdout.write(renderTeam(teamStats(inWindow), { scope }));
+}
 async function readStdin() {
     const chunks = [];
     for await (const chunk of process.stdin)
@@ -246,6 +273,8 @@ async function main() {
         return card(argv.slice(1), now);
     if (argv[0] === "pr")
         return pr(argv.slice(1));
+    if (argv[0] === "team")
+        return team(argv.slice(1), now);
     if (argv[0] === "hook") {
         // The plugin's hook: whatever happens, print nothing but the hook's own answer and exit 0.
         try {
