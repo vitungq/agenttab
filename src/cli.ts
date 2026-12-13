@@ -6,16 +6,28 @@ import { buildCardData, periodPhrase, previousStart, shareText, shareUrl } from 
 import { copyPng, findBrowser, isFile, rasterize } from "./card-png.ts";
 import { isTheme, renderCardSvg, type Theme } from "./card-svg.ts";
 import { load } from "./pipeline.ts";
+import { describe, hook, postReceipt } from "./pr-command.ts";
 import { findPullRequests, type BranchRef, type PullRequest } from "./prs.ts";
 import { renderJson, renderTable } from "./render.ts";
 import { buildReport, DIMENSIONS, type GroupBy } from "./report.ts";
 import { claudeConfigDir } from "./sources/claude-code.ts";
 import { SOURCES } from "./sources/index.ts";
 
-const USAGE = `Usage: agenttab [options]
+const USAGE = `Usage: agenttab pr [<number>] [--branch <name>] [--dry-run]
+       agenttab [options]
        agenttab card [card options]
 
-What your AI coding agents cost, by repo, branch and PR. Reads local logs only.
+An itemized receipt of what your coding agent spent, on every pull request.
+
+agenttab pr puts the receipt for the current branch's Claude Code usage in its PR's description,
+replacing the one already there. Uses gh.
+  <number>         Update this PR instead of the current branch's
+  --branch <name>  Count this branch's usage (default: the PR's head branch)
+  --dry-run        Print the receipt without touching the PR
+Receipts follow git config agenttab.pr (or AGENTTAB_PR): cost (default), tokens (no dollar
+amounts) or off.
+
+agenttab with no command reports spend from local logs.
 
 Options:
   --by <dim>       Group by repo (default), branch, model, day or session
@@ -199,6 +211,48 @@ function writePng(svg: string, path: string, copy: boolean): { path: string | nu
   }
 }
 
+function pr(argv: string[]): void {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      branch: { type: "string" },
+      "dry-run": { type: "boolean", default: false },
+      help: { type: "boolean", short: "h", default: false },
+    },
+  });
+  if (values.help) return void process.stdout.write(USAGE);
+  if (positionals.length > 1) throw new UsageError("agenttab pr takes one PR number at most");
+  const [raw] = positionals;
+  const number = raw === undefined ? undefined : Number(raw.replace(/^#/, ""));
+  if (number !== undefined && !(Number.isInteger(number) && number > 0)) throw new UsageError(`a PR number is a whole number like 42 (got "${raw}")`);
+
+  const outcome = postReceipt({
+    cwd: process.cwd(),
+    number,
+    branch: values.branch,
+    dryRun: values["dry-run"],
+    env: process.env,
+    version: version(),
+  });
+  const { text, error } = describe(outcome);
+  if (error) {
+    process.stderr.write(`agenttab: ${text}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  process.stdout.write(`${text}\n`);
+  if (outcome.kind === "preview") {
+    process.stderr.write(outcome.pr ? `Dry run: this would go on #${outcome.pr.number}.\n` : "Dry run: no pull request found to put it on.\n");
+  }
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 function version(): string {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
   return pkg.version;
@@ -209,6 +263,14 @@ async function main(): Promise<void> {
   const started = performance.now();
   const argv = process.argv.slice(2);
   if (argv[0] === "card") return card(argv.slice(1), now);
+  if (argv[0] === "pr") return pr(argv.slice(1));
+  if (argv[0] === "hook") {
+    // The plugin's hook: whatever happens, print nothing but the hook's own answer and exit 0.
+    try {
+      process.stdout.write(hook(await readStdin(), process.env, version()));
+    } catch {}
+    return;
+  }
   const options = parseOptions(argv, now);
   if (options === "help") return void process.stdout.write(USAGE);
   if (options === "version") return void process.stdout.write(`${version()}\n`);

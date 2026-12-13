@@ -19,7 +19,7 @@ export function repoFromPath(cwd) {
     return lastSegment(cwd) || null;
 }
 /** null: git says cwd is not in a repo. undefined: git could not answer (missing, timed out). */
-function gitCommonDir(cwd) {
+export function gitCommonDir(cwd) {
     try {
         const out = execFileSync("git", ["-C", cwd, "rev-parse", "--git-common-dir"], {
             encoding: "utf8",

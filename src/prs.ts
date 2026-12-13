@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -42,4 +42,56 @@ export async function findPullRequests(branches: Map<string, BranchRef>): Promis
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   return found;
+}
+
+/** gh is not installed (or not on PATH). */
+export class GhMissing extends Error {
+  constructor() {
+    super("this needs the GitHub CLI. Install gh from https://cli.github.com.");
+  }
+}
+
+function gh(cwd: string, args: string[], input?: string): string {
+  try {
+    return execFileSync("gh", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: "pipe",
+      timeout: 20_000,
+      ...(input !== undefined && { input }),
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new GhMissing();
+    const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
+    throw new Error(`gh ${args.slice(0, 2).join(" ")} failed: ${stderr.split("\n")[0] || (error as Error).message}`);
+  }
+}
+
+export interface PullRequestBody {
+  number: number;
+  url: string;
+  body: string;
+  headRefName: string;
+}
+
+const NO_PR = /no pull requests found|could not resolve to a pullrequest/i;
+
+/** The PR `selector` names (a number or branch), or the current branch's PR when omitted. null when there is none. */
+export function viewPullRequest(cwd: string, selector?: string): PullRequestBody | null {
+  const args = ["pr", "view", ...(selector === undefined ? [] : [selector]), "--json", "number,url,body,headRefName"];
+  try {
+    const pr = JSON.parse(gh(cwd, args)) as PullRequestBody;
+    return { ...pr, body: pr.body ?? "" };
+  } catch (error) {
+    if (error instanceof Error && NO_PR.test(error.message)) return null;
+    throw error;
+  }
+}
+
+export function editPullRequestBody(cwd: string, number: number, body: string): void {
+  gh(cwd, ["pr", "edit", String(number), "--body-file", "-"], body);
+}
+
+export function defaultBranch(cwd: string): string {
+  return gh(cwd, ["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]).trim();
 }

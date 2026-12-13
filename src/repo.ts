@@ -28,7 +28,7 @@ export function repoFromPath(cwd: string): string | null {
 }
 
 /** null: git says cwd is not in a repo. undefined: git could not answer (missing, timed out). */
-function gitCommonDir(cwd: string): string | null | undefined {
+export function gitCommonDir(cwd: string): string | null | undefined {
   try {
     const out = execFileSync("git", ["-C", cwd, "rev-parse", "--git-common-dir"], {
       encoding: "utf8",

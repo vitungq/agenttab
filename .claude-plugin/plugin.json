@@ -15,5 +15,10 @@
     "pull-requests"
   ],
   "homepage": "https://github.com/vitungq/agenttab",
-  "repository": "https://github.com/vitungq/agenttab"
+  "repository": "https://github.com/vitungq/agenttab",
+  "network": {
+    "hosts": [
+      "api.github.com"
+    ]
+  }
 }
