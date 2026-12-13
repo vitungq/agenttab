@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "agenttab",
-  "description": "agenttab: AI coding agent spend by repo, branch and PR.",
+  "description": "agenttab: an itemized agent receipt on every pull request.",
   "owner": {
     "name": "vitungq",
     "url": "https://github.com/vitungq"
@@ -10,8 +10,8 @@
     {
       "name": "agenttab",
       "source": "./",
-      "description": "See what your AI coding agents cost, by repo, branch and PR. Reads local Claude Code logs; nothing leaves your machine.",
-      "version": "0.1.0",
+      "description": "Puts an itemized receipt of Claude Code's spend on each pull request after git push or gh pr create, and reports spend by repo, branch and model. Reads local logs. Only the receipt goes to GitHub, through your gh.",
+      "version": "0.2.0",
       "category": "productivity"
     }
   ]

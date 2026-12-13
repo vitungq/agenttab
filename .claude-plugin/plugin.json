@@ -1,18 +1,18 @@
 {
   "name": "agenttab",
-  "version": "0.1.0",
-  "description": "See what your AI coding agents cost, by repo, branch and PR. Reads local Claude Code logs; nothing leaves your machine.",
+  "version": "0.2.0",
+  "description": "Puts an itemized receipt of Claude Code's spend on each pull request after git push or gh pr create, and reports spend by repo, branch and model. Reads local logs. Only the receipt goes to GitHub, through your gh.",
   "author": {
     "name": "vitungq",
     "url": "https://github.com/vitungq"
   },
   "license": "MIT",
   "keywords": [
+    "pull-requests",
+    "receipt",
     "cost",
-    "spend",
     "tokens",
-    "usage",
-    "pull-requests"
+    "usage"
   ],
   "homepage": "https://github.com/vitungq/agenttab",
   "repository": "https://github.com/vitungq/agenttab",
