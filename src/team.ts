@@ -1,7 +1,7 @@
 import type { MergedPullRequest } from "./prs.ts";
 import { parseReceipt } from "./receipt.ts";
 
-export const TEAM_WAITLIST_URL = "https://github.com/vitungq/agenttab/discussions";
+export const TEAM_WAITLIST_URL = "https://github.com/vitungq/agenttab/discussions/2";
 
 export interface TeamStats {
   merged: number;

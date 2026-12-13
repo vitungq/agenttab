@@ -1,5 +1,5 @@
 import { parseReceipt } from "./receipt.js";
-export const TEAM_WAITLIST_URL = "https://github.com/vitungq/agenttab/discussions";
+export const TEAM_WAITLIST_URL = "https://github.com/vitungq/agenttab/discussions/2";
 /** The q-quantile of ascending `sorted`, interpolating between ranks. */
 export function quantile(sorted, q) {
     const at = (sorted.length - 1) * q;
