@@ -14,14 +14,11 @@ export interface CollectStats {
   malformedLines: number;
 }
 
-/** Claude Code writes one API message as several rows; the first row per eventId stands for all of them. */
-export function dedupe(rows: Iterable<RawEvent>): RawEvent[] {
-  const unique = new Map<string, RawEvent>();
-  for (const row of rows) if (!unique.has(row.eventId)) unique.set(row.eventId, row);
-  return [...unique.values()];
-}
-
-export function collect(sources: Iterable<Source>, since: Date | null): { events: RawEvent[]; stats: CollectStats } {
+/**
+ * Events since `since` (and on `branch`, when given) from every source. Claude Code writes one API message as
+ * several rows; the first row per eventId stands for all of them, and the rest are only counted.
+ */
+export function collect(sources: Iterable<Source>, since: Date | null, branch?: string): { events: RawEvent[]; stats: CollectStats } {
   const stats: CollectStats = {
     filesRead: 0,
     filesSkipped: 0,
@@ -30,7 +27,7 @@ export function collect(sources: Iterable<Source>, since: Date | null): { events
     duplicateRows: 0,
     malformedLines: 0,
   };
-  const rows: RawEvent[] = [];
+  const unique = new Map<string, { event: RawEvent; rows: number }>();
   for (const source of sources) {
     for (const path of source.discover()) {
       try {
@@ -38,8 +35,12 @@ export function collect(sources: Iterable<Source>, since: Date | null): { events
           stats.filesSkipped++;
           continue;
         }
-        const parsed = source.parse(path);
-        for (const event of parsed.events) rows.push(event);
+        const parsed = source.parse(path, branch);
+        for (const event of parsed.events) {
+          const seen = unique.get(event.eventId);
+          if (seen) seen.rows++;
+          else unique.set(event.eventId, { event, rows: 1 });
+        }
         stats.malformedLines += parsed.malformedLines;
         stats.filesRead++;
       } catch {
@@ -47,10 +48,12 @@ export function collect(sources: Iterable<Source>, since: Date | null): { events
       }
     }
   }
-  const unique = dedupe(rows);
-  const events = since === null ? unique : unique.filter((event) => event.ts >= since);
-  const kept = new Set(events.map((event) => event.eventId));
-  stats.usageRows = rows.filter((row) => kept.has(row.eventId)).length;
+  const events: RawEvent[] = [];
+  for (const { event, rows } of unique.values()) {
+    if (since !== null && event.ts < since) continue;
+    events.push(event);
+    stats.usageRows += rows;
+  }
   stats.duplicateRows = stats.usageRows - events.length;
   return { events, stats };
 }
@@ -75,9 +78,9 @@ export interface Loaded {
   repoOfCwd: Map<string, string | null>;
 }
 
-/** Collects events since `since`, names each one's repo, prices it, and keeps only `repo` when given. */
-export function load(sources: Iterable<Source>, since: Date | null, repo: string | undefined): Loaded {
-  const { events: raw, stats } = collect(sources, since);
+/** Collects events since `since`, names each one's repo, prices it, and keeps only `repo` and `branch` when given. */
+export function load(sources: Iterable<Source>, since: Date | null, repo: string | undefined, branch?: string): Loaded {
+  const { events: raw, stats } = collect(sources, since, branch);
   const resolveRepo = createRepoResolver();
   const roots = new Map<string, string>();
   const repoOfCwd = new Map<string, string | null>();

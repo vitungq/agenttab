@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { parseTranscript } from "../src/sources/claude-code.ts";
+import { matchingLines, parseTranscript } from "../src/sources/claude-code.ts";
 
 /** One assistant row as Claude Code logs it, with `usage` as given. */
 const row = (usage: object, model = "claude-opus-5-5", extra: object = {}) =>
@@ -105,4 +108,41 @@ test("unknown fields, unknown row types, missing usage fields and junk iteration
   const e = only(text);
   assert.equal(e.tokens.output, 7);
   assert.equal(e.malformedLines, 0);
+});
+
+test("the streaming reader finds every line across chunk boundaries, keeps bad bytes out of JSON, and skips overlong lines", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "agenttab-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "s.jsonl");
+  const usage = { input_tokens: 1, output_tokens: 2 };
+  const good = row(usage);
+  const other = row(usage).replace("msg_1", "msg_2").replace("feat-x", "main");
+  const bytes = Buffer.concat([
+    Buffer.from(`${good}\n`),
+    Buffer.from([0xff, 0xfe, 0x0a]), // a line of bytes that aren't UTF-8
+    Buffer.from(`{"type":"user","message":{"content":"${"x".repeat(500)}"}}\n`),
+    Buffer.from(`${row(usage).replace("msg_1", "msg_3")}\r\n`), // a CRLF line
+    Buffer.from(`${other}\n`),
+    Buffer.from(good.slice(0, -5)), // a truncated last line, no newline
+  ]);
+  writeFileSync(path, bytes);
+  for (const chunkSize of [1, 7, 64, 1 << 20]) {
+    const lines = [...matchingLines(path, [Buffer.from('"usage"')], chunkSize)];
+    assert.equal(lines.length, 4, `chunk ${chunkSize}`);
+    const parsed = parseTranscript(lines.filter((l) => l !== null).join("\n"));
+    assert.deepEqual(parsed.events.map((e) => e.eventId), ["msg_1:req_1", "msg_3:req_1", "msg_2:req_1"]);
+    assert.equal(parsed.malformedLines, 1);
+  }
+  const onBranch = [...matchingLines(path, [Buffer.from('"usage"'), Buffer.from(JSON.stringify("main"))], 7)];
+  assert.equal(onBranch.length, 1);
+  assert.deepEqual([...matchingLines(path, [Buffer.from('"usage"')], 16, 100)].filter((l) => l === null).length, 5);
+});
+
+test("a branch filter keeps only that branch's rows, with slashes and non-ASCII names", () => {
+  const usage = { output_tokens: 1 };
+  const text = [
+    row(usage, "claude-opus-5-5", { gitBranch: "feat/ünï-ブランチ" }),
+    row(usage, "claude-opus-5-5", { gitBranch: "feat/ünï", requestId: "req_2" }),
+  ].join("\n");
+  assert.deepEqual(parseTranscript(text, "feat/ünï-ブランチ").events.length, 1);
 });

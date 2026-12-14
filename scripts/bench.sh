@@ -64,9 +64,9 @@ for name in report all dryrun hook; do
     END { printf "%-7s median %.2fs  range %.2f-%.2fs  peak RSS %d MB  (%d runs)\n", name, s[int((NR + 1) / 2)], s[1], s[NR], rss, NR }'
 done
 
-# Five pushes at once: total wall time, and how many receipt refreshes (gh pr view calls) they made.
+# Five pushes at once: total wall time, and how many receipt refreshes (one gh repo view each) they made.
 : > "$GH_LOG"
 start=$(date +%s)
 for i in 1 2 3 4 5; do sh "$app/hooks/receipt.sh" < "$work/hook.json" > /dev/null & done
 wait
-echo "5 concurrent hooks: $(( $(date +%s) - start ))s wall, $(grep -c 'pr view' "$GH_LOG") receipt refreshes"
+echo "5 concurrent hooks: $(( $(date +%s) - start ))s wall, $(grep -c 'repo view' "$GH_LOG") receipt refreshes"
