@@ -23,9 +23,10 @@ This is how a receipt reads at the bottom of a PR description:
 Install the Claude Code plugin. It needs Node 22 or later and the GitHub CLI, `gh`, logged in.
 
 ```
-/plugin marketplace add vitungq/agenttab
-/plugin install agenttab
+/plugin install agenttab --marketplace vitungq/agenttab
 ```
+
+On Claude Code before 2.1.275, add the marketplace first: `/plugin marketplace add vitungq/agenttab`, then `/plugin install agenttab`.
 
 After that, each time Claude Code runs `git push` or `gh pr create`, the plugin updates the receipt on that branch's pull request. It runs in the background, prints nothing, and never fails the push. The one exception is the first receipt in a repo, after which it prints one line on how to change what receipts show. Pushes that land while a refresh runs are folded into one more refresh, and a merged or closed PR is left alone.
 
