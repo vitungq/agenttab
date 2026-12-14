@@ -149,9 +149,14 @@ agenttab takes the PNG with a browser already on your machine, run headless: Goo
 - A PR's spend is the Claude Code usage logged in the PR's repo on the PR's head branch. Claude Code records the repo and branch of the directory each session runs in. agenttab skips a PR whose head is the default branch, because usage there belongs to no single PR.
 - Claude Code writes one API response as several log rows with the same usage. agenttab counts each response once, keyed on message id and request id. Summing rows naively overcounts by about 2x.
 - Git worktrees roll up into their main repo.
-- Prices are Anthropic API list prices, kept in [`src/prices.ts`](src/prices.ts). 5-minute and 1-hour cache writes are priced separately, and fast mode costs double. A model missing from the table counts as $0.
+- Prices are Anthropic's first-party API list prices, kept in [`src/prices.ts`](src/prices.ts) with the page they come from and the day they were checked. `agenttab prices` prints them. Cache writes, cache reads, the Haiku 5.5 tier over 100,000 prompt tokens, fast mode, US-only inference and web searches are each priced as the pricing page says. A model or fast-mode use the table doesn't list counts as $0 and is named in the report as unpriced, never guessed.
+- When a response made several billed calls (a compaction, a refused attempt and the fallback that answered), each call counts once, at the rates of the model that ran it.
 - On a Pro or Max subscription you don't pay these amounts. Read them as API-equivalent value.
 - Active time adds up the gaps between messages and leaves out any gap longer than 15 minutes.
+
+## Accuracy
+
+On the logs of the machine it was built on, agenttab's tokens and costs match [ccusage](https://github.com/ryoppippi/ccusage) exactly, for every day and model. [docs/accuracy.md](docs/accuracy.md) has the comparison table, the price sources, how deduplication works and the known limitations. `node scripts/crosscheck-ccusage.ts` reruns the comparison on your own logs.
 
 ## Receipt data
 
