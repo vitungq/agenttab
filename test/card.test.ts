@@ -15,7 +15,8 @@ const day = (iso: string) => new Date(`${iso}T00:00:00`);
 const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
 // Priced by hand from the fixtures and API list prices.
-const ACME_NOV_2 = (100 * 5 + 1000 * 25 + 10_000 * 0.5) / 1e6 + 3 * 1.25 * 2 + (2000 * 5) / 1e6;
+// Opus 4.6, then 1M cache-write tokens on Opus 5.5 in fast mode ($8 input, so $10 per 1M 5-minute writes), then Haiku 4.5.
+const ACME_NOV_2 = (100 * 5 + 1000 * 25 + 10_000 * 0.5) / 1e6 + 8 * 1.25 + (2000 * 5) / 1e6;
 const WIDGET_NOV_3 = (1000 * 4 + 1000 * 20) / 1e6;
 
 test("card totals cover the period, with a bar for every day including days without usage", () => {
@@ -35,7 +36,7 @@ test("card totals cover the period, with a bar for every day including days with
   assert.equal(card.messages, 5);
   assert.equal(card.outputTokens, 1000 + 50 + 2000 + 1000);
   close(card.cacheHitRate, 10_000 / (1100 + 10_000 + 1_000_000));
-  assert.equal(card.topModel, "claude-sonnet-4-6");
+  assert.equal(card.topModel, "claude-opus-5-5");
   assert.equal(card.repoCount, 2);
   assert.deepEqual(
     card.topRepos.map((r) => r.name),
@@ -71,8 +72,11 @@ function spend(repo: string | null, costUsd: number): UsageEvent {
     repo,
     branch: null,
     tokens,
-    speed: "standard",
+    attempts: [{ model: "claude-opus-5-5", tokens, speed: "standard" }],
+    usOnly: false,
+    webSearches: 0,
     costUsd,
+    unpriced: [],
   };
 }
 

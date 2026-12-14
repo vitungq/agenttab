@@ -1,4 +1,3 @@
-import { rateFor } from "./prices.ts";
 import type { Tokens, UsageEvent } from "./types.ts";
 
 export type GroupBy = "repo" | "branch" | "model" | "day" | "session";
@@ -82,7 +81,7 @@ export function buildReport(events: readonly UsageEvent[], by: GroupBy): Report 
   }));
   rows.sort(dimension.chronological ? (a, b) => a.key.localeCompare(b.key) : (a, b) => b.costUsd - a.costUsd || b.messages - a.messages);
 
-  const unpriced = [...Map.groupBy(events.filter((e) => rateFor(e.model) === undefined), (e) => e.model)]
+  const unpriced = [...Map.groupBy(events.flatMap((e) => [...new Set(e.unpriced)]), (label) => label)]
     .map(([model, group]) => ({ model, messages: group.length }))
     .sort((a, b) => b.messages - a.messages);
 

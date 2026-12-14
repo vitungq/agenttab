@@ -99,11 +99,11 @@ test("agenttab card writes the SVG, then prints its path, the post and an X link
   const { stdout, dir, file, svg } = agenttabCard(t);
   assert.match(file, /^agenttab-card-\d{4}-\d{2}-\d{2}\.svg$/);
   assert.equal(rootOf(svg), "svg");
-  assert.ok(texts(svg).includes("$7.56"));
+  assert.ok(texts(svg).includes("$10.06"));
 
   const [path, , post, , link] = stdout.split("\n");
   assert.equal(path, join(dir, file));
-  assert.match(post!, /^My Claude Code tab for the last \d+ days: \$7\.56 across 5 messages, 1% cache hits\. What's yours\? npx agenttab$/);
+  assert.match(post!, /^My Claude Code tab for the last \d+ days: \$10\.06 across 5 messages, 1% cache hits\. What's yours\? npx agenttab$/);
   assert.equal(new URL(link!.replace(/^Post it: /, "")).searchParams.get("text"), post);
 });
 

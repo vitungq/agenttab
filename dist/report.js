@@ -1,4 +1,3 @@
-import { rateFor } from "./prices.js";
 export const NO_REPO = "(no repo)";
 const NO_BRANCH = "(no branch)";
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -44,7 +43,7 @@ export function buildReport(events, by) {
         ...aggregate(group),
     }));
     rows.sort(dimension.chronological ? (a, b) => a.key.localeCompare(b.key) : (a, b) => b.costUsd - a.costUsd || b.messages - a.messages);
-    const unpriced = [...Map.groupBy(events.filter((e) => rateFor(e.model) === undefined), (e) => e.model)]
+    const unpriced = [...Map.groupBy(events.flatMap((e) => [...new Set(e.unpriced)]), (label) => label)]
         .map(([model, group]) => ({ model, messages: group.length }))
         .sort((a, b) => b.messages - a.messages);
     return { by, rows, total: aggregate(events), unpriced };

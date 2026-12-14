@@ -8,7 +8,8 @@ import { isTheme, renderCardSvg, type Theme } from "./card-svg.ts";
 import { load } from "./pipeline.ts";
 import { describe, hook, postReceipt } from "./pr-command.ts";
 import { findPullRequests, listMergedPullRequests, MERGED_LIMIT, type BranchRef, type PullRequest } from "./prs.ts";
-import { renderJson, renderTable } from "./render.ts";
+import { PRICE_SOURCE, PRICES } from "./prices.ts";
+import { renderJson, renderPrices, renderTable } from "./render.ts";
 import { buildReport, DIMENSIONS, type GroupBy } from "./report.ts";
 import { createRepoResolver } from "./repo.ts";
 import { claudeConfigDir } from "./sources/claude-code.ts";
@@ -19,6 +20,7 @@ const USAGE = `Usage: agenttab pr [<number>] [--branch <name>] [--dry-run]
        agenttab team [--since 30d] [--repo owner/name]
        agenttab [options]
        agenttab card [card options]
+       agenttab prices [--json]
 
 An itemized receipt of what your coding agent spent, on every pull request.
 
@@ -57,6 +59,8 @@ Card options:
   --out <path>     Where to write the SVG (default ./agenttab-card-<date>.svg); the PNG goes next to it
   --svg-only       Skip the PNG
   --copy           Also put the PNG on the clipboard (macOS)
+
+agenttab prices prints the price table agenttab uses, with its source and the day it was checked.
 `;
 
 class UsageError extends Error {}
@@ -274,6 +278,11 @@ function team(argv: string[], now: Date): void {
   process.stdout.write(renderTeam(teamStats(inWindow), { scope }));
 }
 
+function prices(argv: string[]): void {
+  const { values } = parseArgs({ args: argv, options: { json: { type: "boolean", default: false } } });
+  process.stdout.write(values.json ? `${JSON.stringify({ source: PRICE_SOURCE, models: PRICES }, null, 2)}\n` : renderPrices());
+}
+
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
@@ -292,6 +301,7 @@ async function main(): Promise<void> {
   if (argv[0] === "card") return card(argv.slice(1), now);
   if (argv[0] === "pr") return pr(argv.slice(1));
   if (argv[0] === "team") return team(argv.slice(1), now);
+  if (argv[0] === "prices") return prices(argv.slice(1));
   if (argv[0] === "hook") {
     // The plugin's hook: whatever happens, print nothing but the hook's own answer and exit 0.
     try {

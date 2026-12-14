@@ -1,4 +1,5 @@
 import type { CollectStats } from "./pipeline.ts";
+import { PRICE_SOURCE, PRICES, US_ONLY_MULTIPLIER, WEB_SEARCH_USD, type Rates } from "./prices.ts";
 import type { PullRequest } from "./prs.ts";
 import { DIMENSIONS, type Report, type Totals } from "./report.ts";
 
@@ -134,4 +135,39 @@ export function renderJson(view: View): string {
     null,
     2,
   )}\n`;
+}
+
+/** "$8", "$0.20", "$12.50", "$0.125": cents always, more places only when the price has them. */
+function listPrice(n: number): string {
+  const places = (String(n).split(".")[1] ?? "").length;
+  return `$${Number.isInteger(n) ? n : n.toFixed(Math.max(2, places))}`;
+}
+
+/** The price table `agenttab prices` prints, with its source and the day it was checked. */
+export function renderPrices(): string {
+  const cells = (r: Rates) => [r.input, r.cacheWrite5m, r.cacheWrite1h, r.cacheRead, r.output].map(listPrice);
+  const rows: string[][] = [["model", "input", "5m write", "1h write", "cache read", "output", "fast in / out", "US-only"]];
+  for (const p of PRICES) {
+    const fast = p.fast ? `${listPrice(p.fast.input)} / ${listPrice(p.fast.output)}${p.fast.until ? ` to ${p.fast.until}` : ""}` : "";
+    const us = p.usOnly ? `${US_ONLY_MULTIPLIER}x` : "";
+    rows.push([p.id, ...cells(p.rates), fast, us]);
+    if (p.longContext) rows.push([`  prompt > ${intFormat.format(p.longContext.prompt)}`, ...cells(p.longContext.rates), "", us]);
+  }
+  const widths = rows[0]!.map((_, col) => Math.max(...rows.map((cells) => cells[col]!.length)));
+  const table = rows.map((cells) =>
+    cells
+      .map((cell, col) => (col === 0 ? cell.padEnd(widths[col]!) : cell.padStart(widths[col]!)))
+      .join("  ")
+      .trimEnd(),
+  );
+  return `${[
+    "Anthropic API list prices, USD per million tokens",
+    `Source: ${PRICE_SOURCE.url} (checked ${PRICE_SOURCE.checked})`,
+    "",
+    ...table,
+    "",
+    "A prompt counts input, cache reads and cache writes. Fast mode keeps the cache multipliers on top.",
+    `Web search: ${listPrice(WEB_SEARCH_USD * 1000)} per 1,000 searches. US-only: inference_geo "us".`,
+    "Models not listed here are reported as unpriced and counted as $0.",
+  ].join("\n")}\n`;
 }

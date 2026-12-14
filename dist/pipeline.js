@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { costUsd, rateFor } from "./prices.js";
+import { attemptCost, attemptLabel, WEB_SEARCH_USD } from "./prices.js";
 import { createRepoResolver } from "./repo.js";
 /** Claude Code writes one API message as several rows; the first row per eventId stands for all of them. */
 export function dedupe(rows) {
@@ -44,9 +44,18 @@ export function collect(sources, since) {
     stats.duplicateRows = stats.usageRows - events.length;
     return { events, stats };
 }
+/** Prices each attempt and the web searches. An attempt the table can't price adds $0 and its label to `unpriced`. */
 export function price(event) {
-    const rate = rateFor(event.model);
-    return { ...event, costUsd: rate === undefined ? 0 : costUsd(rate, event.tokens, event.speed) };
+    let cost = event.webSearches * WEB_SEARCH_USD;
+    const unpriced = [];
+    for (const attempt of event.attempts) {
+        const usd = attemptCost(attempt, event.ts, event.usOnly);
+        if (usd === undefined)
+            unpriced.push(attemptLabel(attempt));
+        else
+            cost += usd;
+    }
+    return { ...event, costUsd: cost, unpriced };
 }
 /** Collects events since `since`, names each one's repo, prices it, and keeps only `repo` when given. */
 export function load(sources, since, repo) {

@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { costUsd, rateFor } from "./prices.ts";
+import { attemptCost, attemptLabel, WEB_SEARCH_USD } from "./prices.ts";
 import { createRepoResolver } from "./repo.ts";
 import type { RawEvent, Source, UsageEvent } from "./types.ts";
 
@@ -55,9 +55,16 @@ export function collect(sources: Iterable<Source>, since: Date | null): { events
   return { events, stats };
 }
 
-export function price(event: Omit<UsageEvent, "costUsd">): UsageEvent {
-  const rate = rateFor(event.model);
-  return { ...event, costUsd: rate === undefined ? 0 : costUsd(rate, event.tokens, event.speed) };
+/** Prices each attempt and the web searches. An attempt the table can't price adds $0 and its label to `unpriced`. */
+export function price(event: Omit<UsageEvent, "costUsd" | "unpriced">): UsageEvent {
+  let cost = event.webSearches * WEB_SEARCH_USD;
+  const unpriced: string[] = [];
+  for (const attempt of event.attempts) {
+    const usd = attemptCost(attempt, event.ts, event.usOnly);
+    if (usd === undefined) unpriced.push(attemptLabel(attempt));
+    else cost += usd;
+  }
+  return { ...event, costUsd: cost, unpriced };
 }
 
 export interface Loaded {

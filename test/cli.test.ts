@@ -59,10 +59,10 @@ test("an unknown model costs nothing and is reported as unpriced", () => {
   assert.deepEqual(report.unpricedModels, [{ model: "claude-mystery-9", messages: 1 }]);
 });
 
-test("cache writes without a 5m/1h breakdown are priced as 5m, and fast mode doubles", () => {
-  const sonnet = row(agenttab("--by", "model").rows, "claude-sonnet-4-6");
-  assert.equal(sonnet.tokens.cacheWrite5m, 1_000_000);
-  assert.equal(sonnet.costUsd, 3 * 1.25 * 2);
+test("cache writes without a 5m/1h breakdown are priced as 5m, at Opus 5.5's fast-mode price", () => {
+  const opus = row(agenttab("--repo", "acme", "--by", "model").rows, "claude-opus-5-5");
+  assert.equal(opus.tokens.cacheWrite5m, 1_000_000);
+  assert.equal(opus.costUsd, 8 * 1.25);
 });
 
 test("a malformed line is skipped and counted", () => {
@@ -118,4 +118,12 @@ test("--prs labels each branch with its pull request from gh, asked in the repo'
   );
   assert.match(readFileSync(join(dir, "gh-args"), "utf8"), /--state all --head feat-x/);
   assert.equal(readFileSync(join(dir, "gh-cwd"), "utf8").trim(), repo);
+});
+
+test("agenttab prices prints the table with its source and the day it was checked", () => {
+  const text = execFileSync(process.execPath, [cli, "prices"], { encoding: "utf8" });
+  assert.match(text, /Source: https:\/\/platform\.claude\.com\/docs\/en\/about-claude\/pricing \(checked \d{4}-\d{2}-\d{2}\)/);
+  assert.match(text, /^claude-opus-5-5 +\$4 +\$5 +\$8 +\$0\.20 +\$20 +\$8 \/ \$40/m);
+  const json = JSON.parse(execFileSync(process.execPath, [cli, "prices", "--json"], { encoding: "utf8" }));
+  assert.ok(json.models.some((m: { id: string }) => m.id === "claude-mythos-5-2"));
 });
