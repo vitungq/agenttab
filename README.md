@@ -1,5 +1,7 @@
 # agenttab
 
+[![npm](https://img.shields.io/npm/v/agenttab)](https://www.npmjs.com/package/agenttab) [![license](https://img.shields.io/npm/l/agenttab)](LICENSE) [![totals match ccusage](https://img.shields.io/badge/totals-match%20ccusage-0b7a75)](docs/accuracy.md)
+
 agenttab puts an itemized receipt of your coding agent's work on every pull request. Reviewers see what Claude Code spent on the branch: cost, messages, tokens, model, cache hits and active time. agenttab reads the logs already on your machine, so there is nothing to set up.
 
 This is how a receipt reads at the bottom of a PR description:
