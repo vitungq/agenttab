@@ -27,7 +27,7 @@ Install the Claude Code plugin. It needs Node 22 or later and the GitHub CLI, `g
 /plugin install agenttab
 ```
 
-After that, each time Claude Code runs `git push` or `gh pr create`, the plugin updates the receipt on that branch's pull request. It runs in the background and prints nothing. The one exception is the first receipt in a repo, after which it prints one line on how to change what receipts show.
+After that, each time Claude Code runs `git push` or `gh pr create`, the plugin updates the receipt on that branch's pull request. It runs in the background, prints nothing, and never fails the push. The one exception is the first receipt in a repo, after which it prints one line on how to change what receipts show. Pushes that land while a refresh runs are folded into one more refresh, and a merged or closed PR is left alone.
 
 To post or refresh a receipt yourself, run `/agenttab:receipt` in Claude Code, or `npx agenttab pr` in a terminal.
 
@@ -58,7 +58,7 @@ npx agenttab pr --dry-run         # print the receipt and change nothing
 
 
 
-- The receipt sits in the PR description between `<!-- agenttab:start -->` and `<!-- agenttab:end -->`. agenttab replaces that section if it is there and adds it at the end if it is not. The rest of the description stays exactly as it was.
+- The receipt sits in the PR description between `<!-- agenttab:start -->` and `<!-- agenttab:end -->`. agenttab replaces that section if it is there and adds it at the end if it is not. The rest of the description stays exactly as it was. agenttab reads the description again just before writing, so an edit made while it read the logs is kept.
 - If the receipt is already current, agenttab leaves the PR alone, so running it twice changes nothing.
 - If there is no PR, no `gh`, no usage on the branch, or receipts are off, `agenttab pr` prints one line and exits 0.
 - A PR number with `--branch` puts that branch's usage on that PR.
@@ -145,7 +145,7 @@ agenttab takes the PNG with a browser already on your machine, run headless: Goo
 
 ## How agenttab counts
 
-- It reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`), subagent transcripts included.
+- It reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`), subagent transcripts included. It streams each file line by line, so a large history needs little memory: `--since all` over 2 GB of logs takes about 2 seconds and 220 MB.
 - A PR's spend is the Claude Code usage logged in the PR's repo on the PR's head branch. Claude Code records the repo and branch of the directory each session runs in. agenttab skips a PR whose head is the default branch, because usage there belongs to no single PR.
 - Claude Code writes one API response as several log rows with the same usage. agenttab counts each response once, keyed on message id and request id. Summing rows naively overcounts by about 2x.
 - Git worktrees roll up into their main repo.
@@ -158,12 +158,39 @@ agenttab takes the PNG with a browser already on your machine, run headless: Goo
 
 On the logs of the machine it was built on, agenttab's tokens and costs match [ccusage](https://github.com/ryoppippi/ccusage) exactly, for every day and model. [docs/accuracy.md](docs/accuracy.md) has the comparison table, the price sources, how deduplication works and the known limitations. `node scripts/crosscheck-ccusage.ts` reruns the comparison on your own logs.
 
+## Prices
+
+`agenttab prices` prints the price table, its source and the day it was checked. `--json` prints it as data.
+
+```text
+$ npx agenttab prices
+Anthropic API list prices, USD per million tokens
+Source: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-13)
+
+model               input  5m write  1h write  cache read  output            fast in / out  US-only
+claude-fable-5-2       $8       $10       $16       $0.20     $40                $16 / $80     1.1x
+claude-opus-5-5        $4        $5        $8       $0.20     $20                 $8 / $40     1.1x
+claude-sonnet-5-5      $2     $2.50        $4       $0.10     $10                              1.1x
+claude-haiku-5-5    $0.10    $0.125     $0.20       $0.01   $0.50                              1.1x
+  prompt > 100,000  $0.50    $0.625        $1       $0.05   $2.50                              1.1x
+...
+```
+
+## Known limitations
+
+- Prices are today's list prices, so usage from before a price change is priced at today's price.
+- Usage through Amazon Bedrock or Vertex AI is priced at Anthropic's first-party prices.
+- A refused attempt with no output, replaced by a fallback model, is left out: Anthropic bills it only for some refusal categories, and the log doesn't say which.
+- Claude Code is the only source so far.
+
+[docs/accuracy.md](docs/accuracy.md) lists every limitation with its reason.
+
 ## Receipt data
 
 Each receipt also carries its numbers as JSON in an HTML comment, which GitHub doesn't display:
 
 ```html
-<!-- agenttab:data {"v":1,"agenttab":"0.2.0","mode":"cost","costUsd":4.1213,"messages":38,"sessions":2,"tokens":{"input":2100,"output":61000,"cacheWrite5m":30000,"cacheWrite1h":8000,"cacheRead":1120000},"cacheHitRate":0.965,"activeMinutes":130,"firstTs":"2026-12-11T15:02:00.000Z","lastTs":"2026-12-12T18:40:00.000Z","models":[{"model":"claude-opus-5-5","messages":31,"tokens":1130000,"share":0.937,"costUsd":3.8613},{"model":"claude-haiku-5-5","messages":7,"tokens":91100,"share":0.063,"costUsd":0.26}]} -->
+<!-- agenttab:data {"v":1,"agenttab":"0.3.0","mode":"cost","costUsd":4.1213,"messages":38,"sessions":2,"tokens":{"input":2100,"output":61000,"cacheWrite5m":30000,"cacheWrite1h":8000,"cacheRead":1120000},"cacheHitRate":0.965,"activeMinutes":130,"firstTs":"2026-12-11T15:02:00.000Z","lastTs":"2026-12-12T18:40:00.000Z","models":[{"model":"claude-opus-5-5","messages":31,"tokens":1130000,"share":0.937,"costUsd":3.8613},{"model":"claude-haiku-5-5","messages":7,"tokens":91100,"share":0.063,"costUsd":0.26}]} -->
 ```
 
 `agenttab team` reads it. `v` is the format version. A `tokens` receipt has no `costUsd` fields, and its shares are of tokens instead of cost. The data never holds file paths, prompts, branch names or session ids.

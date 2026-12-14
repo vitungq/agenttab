@@ -1,6 +1,6 @@
 {
   "name": "agenttab",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An itemized receipt of your coding agent's spend on every pull request: cost, tokens, model and cache hits from local Claude Code logs. Plus cost per merged PR and spend reports.",
   "keywords": [
     "claude-code",

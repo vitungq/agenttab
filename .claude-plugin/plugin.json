@@ -1,6 +1,6 @@
 {
   "name": "agenttab",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Puts an itemized receipt of Claude Code's spend on each pull request after git push or gh pr create, and reports spend by repo, branch and model. Reads local logs. Only the receipt goes to GitHub, through your gh.",
   "author": {
     "name": "vitungq",
