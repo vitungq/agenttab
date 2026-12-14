@@ -29,6 +29,9 @@ const FAKE_GH = `#!/bin/sh
 echo "$*" >> "$FAKE_GH/log"
 case "$1 $2" in
   "pr view")
+    if [ -f "$FAKE_GH/view-fails" ]; then cat "$FAKE_GH/view-fails" >&2; exit 4; fi
+    if [ -f "$FAKE_GH/viewed" ] && [ -f "$FAKE_GH/pr-next.json" ]; then cat "$FAKE_GH/pr-next.json"; exit 0; fi
+    touch "$FAKE_GH/viewed"
     if [ -f "$FAKE_GH/pr.json" ]; then cat "$FAKE_GH/pr.json"; else echo 'no pull requests found for branch "feat-x"' >&2; exit 1; fi ;;
   "pr edit")
     cat > "$FAKE_GH/edited"
@@ -44,7 +47,11 @@ export interface Sandbox {
   repo: string;
   env: NodeJS.ProcessEnv;
   /** Makes `gh pr view` return this PR; null makes it report that there is none. */
-  setPr(pr: { number: number; body: string; headRefName: string } | null): void;
+  setPr(pr: { number: number; body: string; headRefName: string; state?: string } | null): void;
+  /** Makes every `gh pr view` after the first return this PR, as if someone edited it meanwhile. */
+  setPrLater(pr: { number: number; body: string; headRefName: string }): void;
+  /** Makes `gh pr view` fail with this message on stderr. */
+  failViews(stderr: string): void;
   setMerged(prs: unknown[]): void;
   failEdits(): void;
   /** Each gh invocation's arguments, in order. */
@@ -109,6 +116,8 @@ export function sandbox(t: TestContext): Sandbox {
       if (pr === null) rmSync(path, { force: true });
       else writeFileSync(path, JSON.stringify({ ...pr, url: `https://github.com/acme/acme-web/pull/${pr.number}` }));
     },
+    setPrLater: (pr) => writeFileSync(join(dir, "pr-next.json"), JSON.stringify({ ...pr, url: `https://github.com/acme/acme-web/pull/${pr.number}` })),
+    failViews: (stderr) => writeFileSync(join(dir, "view-fails"), `${stderr}\n`),
     setMerged: (prs) => writeFileSync(join(dir, "merged.json"), JSON.stringify(prs)),
     failEdits: () => writeFileSync(join(dir, "edit-fails"), ""),
     ghCalls: () => (existsSync(join(dir, "log")) ? readFileSync(join(dir, "log"), "utf8").trimEnd().split("\n") : []),

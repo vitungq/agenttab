@@ -52,7 +52,7 @@ function gh(cwd, args, input) {
 const NO_PR = /no pull requests found|could not resolve to a pullrequest/i;
 /** The PR `selector` names (a number or branch), or the current branch's PR when omitted. null when there is none. */
 export function viewPullRequest(cwd, selector) {
-    const args = ["pr", "view", ...(selector === undefined ? [] : [selector]), "--json", "number,url,body,headRefName"];
+    const args = ["pr", "view", ...(selector === undefined ? [] : [selector]), "--json", "number,url,body,headRefName,state"];
     try {
         const pr = JSON.parse(gh(cwd, args));
         return { ...pr, body: pr.body ?? "" };

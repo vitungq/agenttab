@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { load } from "./pipeline.js";
 import { defaultBranch, editPullRequestBody, GhMissing, viewPullRequest } from "./prs.js";
@@ -63,18 +64,23 @@ export function postReceipt(options) {
     const branch = known ?? pr?.headRefName;
     if (!branch)
         return { kind: "no-gh" };
+    // A push to a branch whose PR is merged or closed leaves that PR alone; naming its number updates it anyway.
+    if (pr !== null && number === undefined && (pr.state === "MERGED" || pr.state === "CLOSED"))
+        return { kind: "closed", pr };
     if (pr !== null && explicitBranch === undefined && pr.headRefName === defaultBranch(cwd))
         return { kind: "default-branch", pr };
-    const events = load(Object.values(SOURCES), null, repo.name).events.filter((e) => e.branch === branch);
+    const events = load(Object.values(SOURCES), null, repo.name, branch).events;
     if (events.length === 0)
         return { kind: "no-usage", repo: repo.name, branch };
     const receipt = buildReceipt(events, mode, options.version);
     const section = renderSection(receipt);
     if (dryRun || pr === null)
         return { kind: "preview", section, pr };
-    const body = upsertSection(pr.body, section);
-    if (body === pr.body)
-        return { kind: "unchanged", pr, receipt };
+    // Reading the logs can take seconds, so read the body again: an edit made meanwhile is kept, not overwritten.
+    const current = viewPullRequest(cwd, String(pr.number)) ?? pr;
+    const body = upsertSection(current.body, section);
+    if (body === current.body)
+        return { kind: "unchanged", pr: current, receipt };
     editPullRequestBody(cwd, pr.number, body);
     return { kind: "updated", pr, receipt, firstInRepo: configured === undefined && claimFirstReceipt(cwd) };
 }
@@ -96,6 +102,8 @@ export function describe(outcome) {
             return { text: `No pull request found for ${outcome.what}.` };
         case "default-branch":
             return { text: `#${outcome.pr.number} comes from ${outcome.pr.headRefName}, the default branch, so its usage isn't one PR's. Skipped.` };
+        case "closed":
+            return { text: `#${outcome.pr.number} is ${outcome.pr.state.toLowerCase()}, so its receipt was left alone. To update it anyway: agenttab pr ${outcome.pr.number}` };
         case "no-usage":
             return { text: `No Claude Code usage on ${outcome.branch} in ${outcome.repo}, so no receipt.` };
         case "preview":
@@ -116,9 +124,74 @@ export function isPublishCommand(command) {
         .map((part) => part.trim().replace(/^(?:\w+=\S*\s+)+/, ""))
         .some((part) => PUBLISH.some((pattern) => pattern.test(part)));
 }
+/** Older than any hook run can be: Claude Code stops a hook after 60 seconds. */
+const STALE_LOCK_MS = 10 * 60_000;
+function isStale(lock) {
+    try {
+        if (Date.now() - statSync(lock).mtimeMs > STALE_LOCK_MS)
+            return true;
+        const pid = Number(readFileSync(lock, "utf8"));
+        if (!Number.isInteger(pid) || pid <= 0)
+            return false;
+        process.kill(pid, 0);
+        return false;
+    }
+    catch (error) {
+        return error.code === "ESRCH";
+    }
+}
+function tryLock(lock) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            writeFileSync(lock, String(process.pid), { flag: "wx" });
+            return true;
+        }
+        catch (error) {
+            if (error.code !== "EEXIST" || !isStale(lock))
+                return false;
+            rmSync(lock, { force: true });
+        }
+    }
+    return false;
+}
+/**
+ * Runs `refresh` for one key at a time across processes. A caller that finds a run in progress marks it
+ * pending and returns at once; the running caller refreshes again before letting go, so the last push
+ * always lands and concurrent pushes never scan the logs side by side. A lock left by a killed run is
+ * recognized by its dead pid or its age and taken over.
+ */
+export function coalesce(dir, key, refresh) {
+    mkdirSync(dir, { recursive: true });
+    const lock = join(dir, `${key}.lock`);
+    const pending = join(dir, `${key}.pending`);
+    let out = "";
+    for (let hold = 0; hold < 3; hold++) {
+        if (!tryLock(lock)) {
+            writeFileSync(pending, "");
+            return out;
+        }
+        try {
+            for (let round = 0; round < 3; round++) {
+                rmSync(pending, { force: true });
+                const printed = refresh();
+                out ||= printed;
+                if (!existsSync(pending))
+                    break;
+            }
+        }
+        finally {
+            rmSync(lock, { force: true });
+        }
+        // A push that arrived between the last check and the release left a mark: take the lock back for it.
+        if (!existsSync(pending))
+            break;
+    }
+    return out;
+}
 /**
  * The Claude Code PostToolUse hook: after a Bash call that pushes or opens a PR, refresh the branch's
- * receipt. Returns what to print, which is nothing except a one-time tip. Never throws.
+ * receipt, one refresh per repo and branch at a time. Returns what to print, which is nothing except a
+ * one-time tip. Never throws.
  */
 export function hook(stdin, env, version) {
     try {
@@ -127,10 +200,17 @@ export function hook(stdin, env, version) {
         if (input.tool_name !== "Bash" || typeof command !== "string" || !isPublishCommand(command))
             return "";
         const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
-        const outcome = postReceipt({ cwd, number: undefined, branch: undefined, dryRun: false, env, version });
-        if (outcome.kind !== "updated" || !outcome.firstInRepo)
-            return "";
-        return `${JSON.stringify({ systemMessage: `agenttab put a receipt on PR #${outcome.pr.number}. ${MODE_TIP}` })}\n`;
+        const refresh = () => {
+            const outcome = postReceipt({ cwd, number: undefined, branch: undefined, dryRun: false, env, version });
+            if (outcome.kind !== "updated" || !outcome.firstInRepo)
+                return "";
+            return `${JSON.stringify({ systemMessage: `agenttab put a receipt on PR #${outcome.pr.number}. ${MODE_TIP}` })}\n`;
+        };
+        const dir = gitCommonDir(cwd);
+        const branch = dir ? git(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]) : null;
+        if (!dir || !branch)
+            return refresh();
+        return coalesce(join(dir, "agenttab"), createHash("sha1").update(branch).digest("hex").slice(0, 16), refresh);
     }
     catch {
         return "";

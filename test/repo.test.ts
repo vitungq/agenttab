@@ -12,6 +12,9 @@ test("a deleted worktree path still names its repo", () => {
   assert.equal(repoFromPath("/Users/me/conductor/workspaces/widget/tokyo"), "widget");
   assert.equal(repoFromPath("/Users/me/conductor/workspaces/widget/tokyo/web"), "widget");
   assert.equal(repoFromPath("/Users/me/code/plain"), "plain");
+  assert.equal(repoFromPath("C:\\Users\\me\\code\\acme\\.claude\\worktrees\\feat-x\\web"), "acme");
+  assert.equal(repoFromPath("C:\\Users\\me\\conductor\\workspaces\\widget\\tokyo"), "widget");
+  assert.equal(repoFromPath("D:\\src\\plain\\"), "plain");
 });
 
 test("a live git worktree collapses into its main repo", (t) => {

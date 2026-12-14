@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 export function claudeConfigDir() {
@@ -85,10 +85,71 @@ function toEvent(row) {
         webSearches: num(usage.server_tool_use?.web_search_requests),
     };
 }
-export function parseTranscript(text) {
+/** Lines that can hold usage contain this; the rest are never decoded or parsed. */
+const USAGE = Buffer.from('"usage"');
+const CHUNK = 1 << 20;
+/** Past this a line can't be decoded into one string. Longer lines are counted as malformed and skipped. */
+export const MAX_LINE = 256 * 1024 * 1024;
+/**
+ * Streams a file's lines without holding more than one line in memory, yielding only the lines that
+ * contain every needle (decoded as UTF-8), and null for each line too long to decode.
+ */
+export function* matchingLines(path, needles, chunkSize = CHUNK, maxLine = MAX_LINE) {
+    const fd = openSync(path, "r");
+    try {
+        const chunk = Buffer.allocUnsafe(chunkSize);
+        let pieces = [];
+        let length = 0;
+        let oversize = false;
+        const finish = (line) => {
+            if (oversize)
+                return null;
+            return needles.every((needle) => line.includes(needle)) ? line.toString("utf8") : undefined;
+        };
+        for (let n = readSync(fd, chunk, 0, chunkSize, null); n > 0; n = readSync(fd, chunk, 0, chunkSize, null)) {
+            const view = chunk.subarray(0, n);
+            let from = 0;
+            for (let newline = view.indexOf(10, from); newline !== -1; newline = view.indexOf(10, from)) {
+                const tail = view.subarray(from, newline);
+                const line = pieces.length === 0 ? tail : Buffer.concat([...pieces, tail]);
+                const out = finish(line);
+                if (out !== undefined)
+                    yield out;
+                pieces = [];
+                length = 0;
+                oversize = false;
+                from = newline + 1;
+            }
+            if (from < n && !oversize) {
+                length += n - from;
+                if (length > maxLine) {
+                    oversize = true;
+                    pieces = [];
+                }
+                else {
+                    pieces.push(Buffer.from(view.subarray(from)));
+                }
+            }
+        }
+        if (pieces.length > 0 || oversize) {
+            const out = finish(Buffer.concat(pieces));
+            if (out !== undefined)
+                yield out;
+        }
+    }
+    finally {
+        closeSync(fd);
+    }
+}
+/** Events from transcript lines, keeping only `branch` when given. null stands for a line too long to read. */
+function parseLines(lines, branch) {
     const events = [];
     let malformedLines = 0;
-    for (const line of text.split("\n")) {
+    for (const line of lines) {
+        if (line === null) {
+            malformedLines++;
+            continue;
+        }
         // Only assistant rows carry usage; skipping the rest before JSON.parse keeps large histories fast.
         if (!line.includes('"usage"'))
             continue;
@@ -103,12 +164,14 @@ export function parseTranscript(text) {
         const event = toEvent(row);
         if (event === null)
             malformedLines++;
-        else if (event !== undefined)
+        else if (event !== undefined && (branch === undefined || event.branch === branch))
             events.push(event);
     }
     return { events, malformedLines };
 }
+export const parseTranscript = (text, branch) => parseLines(text.split("\n"), branch);
 export const claudeCode = {
     discover,
-    parse: (path) => parseTranscript(readFileSync(path, "utf8")),
+    // Claude Code writes rows with JSON.stringify, so a row on `branch` holds the branch's JSON string verbatim.
+    parse: (path, branch) => parseLines(matchingLines(path, branch === undefined ? [USAGE] : [USAGE, Buffer.from(JSON.stringify(branch))]), branch),
 };

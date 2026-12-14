@@ -1,15 +1,11 @@
 import { statSync } from "node:fs";
 import { attemptCost, attemptLabel, WEB_SEARCH_USD } from "./prices.js";
 import { createRepoResolver } from "./repo.js";
-/** Claude Code writes one API message as several rows; the first row per eventId stands for all of them. */
-export function dedupe(rows) {
-    const unique = new Map();
-    for (const row of rows)
-        if (!unique.has(row.eventId))
-            unique.set(row.eventId, row);
-    return [...unique.values()];
-}
-export function collect(sources, since) {
+/**
+ * Events since `since` (and on `branch`, when given) from every source. Claude Code writes one API message as
+ * several rows; the first row per eventId stands for all of them, and the rest are only counted.
+ */
+export function collect(sources, since, branch) {
     const stats = {
         filesRead: 0,
         filesSkipped: 0,
@@ -18,7 +14,7 @@ export function collect(sources, since) {
         duplicateRows: 0,
         malformedLines: 0,
     };
-    const rows = [];
+    const unique = new Map();
     for (const source of sources) {
         for (const path of source.discover()) {
             try {
@@ -26,9 +22,14 @@ export function collect(sources, since) {
                     stats.filesSkipped++;
                     continue;
                 }
-                const parsed = source.parse(path);
-                for (const event of parsed.events)
-                    rows.push(event);
+                const parsed = source.parse(path, branch);
+                for (const event of parsed.events) {
+                    const seen = unique.get(event.eventId);
+                    if (seen)
+                        seen.rows++;
+                    else
+                        unique.set(event.eventId, { event, rows: 1 });
+                }
                 stats.malformedLines += parsed.malformedLines;
                 stats.filesRead++;
             }
@@ -37,10 +38,13 @@ export function collect(sources, since) {
             }
         }
     }
-    const unique = dedupe(rows);
-    const events = since === null ? unique : unique.filter((event) => event.ts >= since);
-    const kept = new Set(events.map((event) => event.eventId));
-    stats.usageRows = rows.filter((row) => kept.has(row.eventId)).length;
+    const events = [];
+    for (const { event, rows } of unique.values()) {
+        if (since !== null && event.ts < since)
+            continue;
+        events.push(event);
+        stats.usageRows += rows;
+    }
     stats.duplicateRows = stats.usageRows - events.length;
     return { events, stats };
 }
@@ -57,9 +61,9 @@ export function price(event) {
     }
     return { ...event, costUsd: cost, unpriced };
 }
-/** Collects events since `since`, names each one's repo, prices it, and keeps only `repo` when given. */
-export function load(sources, since, repo) {
-    const { events: raw, stats } = collect(sources, since);
+/** Collects events since `since`, names each one's repo, prices it, and keeps only `repo` and `branch` when given. */
+export function load(sources, since, repo, branch) {
+    const { events: raw, stats } = collect(sources, since, branch);
     const resolveRepo = createRepoResolver();
     const roots = new Map();
     const repoOfCwd = new Map();
